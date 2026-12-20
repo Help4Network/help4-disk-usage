@@ -14,7 +14,9 @@ const assert = (ok, reason) => { if (!ok) throw new Error(reason); };
   try {
     fs.mkdirSync(fixture + '/accounts');
     const files = Array.from({length:35}, (_, i) => ({relative_path:i === 0 ? '=formula.log' : 'cache/file-' + String(i).padStart(2, '0') + '.log', bytes:1000 + i, mtime:'2026-10-07T12:20:00Z'}));
-    fs.writeFileSync(fixture + '/accounts/' + user + '.json', JSON.stringify({user, scanned_at:'2026-10-07T12:20:00Z', scanned_at_epoch:Math.floor(Date.now()/1000), scan_complete:true, large_files:files, category_hotspots:[], remediation_hints:[]}));
+    const tree = [{relative_path:'public_html',bytes:8192,files:73}];
+    fs.writeFileSync(fixture + '/accounts/' + user + '.json', JSON.stringify({user, scanned_at:'2026-10-07T12:20:00Z', scanned_at_epoch:Math.floor(Date.now()/1000), scan_complete:true, large_files:files, category_hotspots:[], remediation_hints:[],
+      size_hotspots:[{...tree[0],files:4}],tree_size_hotspots:tree,tree_inode_hotspots:tree}));
     const response = execFileSync('perl', [repo + '/src/cpanel/index.live.pl'], {encoding:'utf8', env:{...process.env, LC_ALL:'C', LANG:'C', PERL5LIB:repo+'/tests/lib', HELP4_DU_ACCOUNT_CACHE_DIR:fixture, HELP4_DU_CONFIG:fixture+'/none', REQUEST_METHOD:'GET', QUERY_STRING:'', REMOTE_USER:user}});
     const context = await browser.newContext({viewport:{width:1440,height:1000}, acceptDownloads:true});
     const page = await context.newPage();
@@ -48,6 +50,18 @@ const assert = (ok, reason) => { if (!ok) throw new Error(reason); };
     const download = await downloaded;
     const csv = fs.readFileSync(await download.path(), 'utf8');
     assert(csv.includes("'=formula.log") && csv.includes('help4network.com') && csv.includes('cache/file-34'), 'filtered CSV formula/credit/full result failure');
+    for (const key of ['tree_size_hotspots', 'tree_inode_hotspots', 'size_hotspots']) {
+      const group = page.locator('[data-report="' + key + '"]');
+      const recursive = key.startsWith('tree_');
+      const countLabel = recursive ? 'Subtree entries' : 'Direct files';
+      assert(await group.locator('[data-sort] option[value="files"]').textContent() === countLabel, key + ' sort label');
+      const pending = page.waitForEvent('download');
+      await group.locator('[data-export-visible]').click();
+      const lines = fs.readFileSync(await (await pending).path(), 'utf8').split('\r\n');
+      const column = recursive ? 'subtree_entries' : 'direct_files';
+      assert(lines[0] === '"relative_path","bytes","' + column + '","modified_utc"', key + ' column meaning');
+      assert(lines[1] === '"public_html","8192","' + (recursive ? '73' : '4') + '",""', key + ' count');
+    }
     const submitState = await page.evaluate(() => {
       const form=document.querySelector('form[method="post"]');
       const first = form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));

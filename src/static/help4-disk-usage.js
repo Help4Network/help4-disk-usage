@@ -103,7 +103,8 @@
             if (/^\s*[=+\-@]|^[\t\r\n]/.test(value)) value = "'" + value;
             return '"' + value.replace(/"/g, '""') + '"';
           }
-          const lines = [['relative_path', 'bytes', 'direct_files', 'modified_utc']];
+          const countColumn = section.dataset.report.startsWith('tree_') ? 'subtree_entries' : 'direct_files';
+          const lines = [['relative_path', 'bytes', countColumn, 'modified_utc']];
           filtered.forEach(function (row) { lines.push(['path', 'bytes', 'files', 'mtime'].map(function (key) { return row.dataset[key] || ''; })); });
           const summary = root.querySelector('.coverage-line');
           lines.push([summary ? summary.textContent : 'Retained report entries']);

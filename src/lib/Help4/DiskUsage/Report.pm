@@ -91,14 +91,15 @@ sub bytes {
 }
 
 sub tools {
-    my ($id, $default, $directory) = @_;
-    my $sort = $directory ? '<option value="files">File count</option>' : '<option value="mtime">Modified date</option>';
+    my ($id, $default, $directory, $tree) = @_;
+    my $count_label = $tree ? 'Subtree entries' : 'Direct files';
+    my $sort = $directory ? '<option value="files">' . $count_label . '</option>' : '<option value="mtime">Modified date</option>';
     my $selected = $default eq 'files' ? ' selected' : '';
     $sort =~ s/value="files"/value="files"$selected/ if $selected;
     my $bytes_selected = $default eq 'bytes' ? ' selected' : '';
     return '<div class="report-tools">'
         . '<div class="path-search"><label for="' . $id . '-search">Search paths</label><span class="search-field"><input id="' . $id . '-search" type="search" data-search aria-controls="' . $id . '" placeholder="Filter paths">'
-        . '<button type="button" class="button secondary icon-button" data-clear-search aria-label="Clear path search" title="Clear path search"><i class="fa fa-times" aria-hidden="true"></i></button></span></div>'
+        . '<button type="button" class="button secondary icon-button" data-clear-search aria-label="Clear path search" title="Clear path search"><span aria-hidden="true">&times;</span></button></span></div>'
         . '<label>Sort by<select data-sort><option value="bytes"' . $bytes_selected . '>Size</option>' . $sort . '<option value="path">Path</option></select></label>'
         . '<label>Order<select data-order><option value="desc">Descending</option><option value="asc">Ascending</option></select></label>'
         . '<label>Rows<select data-limit><option>25</option><option>50</option><option>100</option></select></label>'
@@ -147,7 +148,7 @@ sub report_html {
         my $id = 'report-' . $key;
         my $tree = $key =~ /\Atree_/ ? 1 : 0;
         next if $tree && !exists($a->{$key});
-        $out .= '<section id="' . $id . '" class="file-report" data-report="' . $key . '"><h2>' . $title . '</h2>' . tools($id . '-table', $key =~ /inode/ ? 'files' : 'bytes', $directory)
+        $out .= '<section id="' . $id . '" class="file-report" data-report="' . $key . '"><h2>' . $title . '</h2>' . tools($id . '-table', $key =~ /inode/ ? 'files' : 'bytes', $directory, $tree)
             . '<p class="result-count muted" aria-live="polite"></p><div class="table-scroll"><table id="' . $id . '-table"><thead><tr><th>Path</th><th>Bytes</th><th>' . ($tree ? 'Subtree entries' : $directory ? 'Direct files' : 'Modified (UTC)') . '</th><th>Actions</th></tr></thead><tbody>';
         my $i = -1;
         for my $r (@{rows($a, $key)}) {
