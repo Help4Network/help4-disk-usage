@@ -4,9 +4,9 @@ Use this guide when pushing Help4 Disk Usage from the public repo to managed cPa
 
 ## Targets
 
-- Genie is the first validated live target.
+- A previous canary result is not authorization for the current build. Test installation, roles and removal in a licensed disposable lab before production rollout.
 - Enabled WHMCS cPanel server records can be checked and updated after the exact endpoint, existing SSH host-key trust, credentials and native compatibility are verified.
-- Disabled WHMCS server records should be skipped.
+- Exclude disabled and retired records before any connection. If an address was reassigned, never reuse the previous server's launcher, credentials or host-key binding.
 
 ## Recommended Flow
 

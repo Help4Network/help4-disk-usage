@@ -78,7 +78,7 @@ Help4 Disk Usage is built for busy shared-hosting servers. GUI-triggered scans u
 
 ## Launch Notes
 
-Genie is the canary target; dolce01 and gohoster02 are existing rollout targets. Publish version-specific deployment claims only from current verification evidence.
+Historical deployments are not a current rollout list. Publish version-specific claims only for active, authorized targets with current verification evidence. Exclude retired servers and keep host identities private.
 
 ## Claims And Privacy
 

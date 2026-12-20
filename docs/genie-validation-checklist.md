@@ -1,6 +1,8 @@
 # Genie Validation Checklist
 
-Genie is the first live canary for each new candidate. Gate the existing gohoster02 and dolce01 installations separately after Genie validation; a successful collector CI job does not certify a native panel installation or CloudLinux/CageFS behavior.
+Use a licensed, disposable cPanel installation with synthetic accounts for the full matrix. Genie is production. On a production server perform only explicitly authorized read-only identity, preflight and installed-file checks, then stop. Do not run the lab steps there.
+
+Exclude retired and disabled targets, even if their former address still answers. Never use an old server's credentials, launcher or pin against a reassigned address. Verify the current server record, endpoint and trusted host key independently for each authorized target. A successful collector CI job does not certify a native panel installation or CloudLinux/CageFS behavior.
 
 The source currently packages 1.0.2 as a candidate; the stable updater remains on immutable 1.0.1 until release approval. Do not assume that a candidate version, passing CI or one successful server install closes the remaining native role/lifecycle gates.
 
@@ -17,9 +19,9 @@ The source currently packages 1.0.2 as a candidate; the stable updater remains o
 - Record panel version, boot identity, configuration, cron and logrotate hashes. Do not update the panel/OS or reboot as part of plugin validation.
 - Verify the candidate archive checksum and source identity, and verify that the prior immutable release archive remains available for rollback. Do not create routine snapshots.
 
-## Install
+## Disposable Lab Only: Install
 
-For an explicitly approved 1.0.2 candidate canary, verify the locally packaged archive against its reviewed checksum before extraction, then run:
+The rest of this checklist requires the approved lab. Verify the 1.0.2 candidate archive against its reviewed checksum before extraction, then run:
 
 ```bash
 tar -xzf help4-disk-usage-1.0.2.tar.gz
@@ -43,6 +45,8 @@ Record:
 cPanel registration adds `name=help4_disk_usage` to AppConfig and stores the registered file as `0600`. Compare the complete normalized key/value set and safe ownership, not byte equality with the unregistered source file. Unexpected keys, changed values or duplicate keys must fail verification.
 
 ## Runtime Checks
+
+Run the following write and role tests only in the approved disposable lab.
 
 ```bash
 : "${APPROVED_ACCOUNT:?Set one explicitly authorized test account}"
