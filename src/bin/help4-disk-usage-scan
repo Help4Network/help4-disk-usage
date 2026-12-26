@@ -95,8 +95,12 @@ if ($opt{write_cache}) {
 
 my @discovered_accounts = discover_accounts();
 my @accounts = select_accounts(\@discovered_accounts, \%opt);
-@accounts = order_accounts_for_scan(@accounts);
 my $scope_account_count = scalar @accounts;
+# An unavailable home still belongs to the scope but must not consume a rotation slot.
+@accounts = grep { $_->{home} && -d $_->{home} } @accounts;
+my $unavailable_account_count = $scope_account_count - scalar @accounts;
+die "Requested account or home is unavailable\n" if $opt{scope} eq 'account' && !@accounts;
+@accounts = order_accounts_for_scan(@accounts);
 if ($opt{account_limit} && @accounts > $opt{account_limit}) {
     @accounts = @accounts[0 .. $opt{account_limit} - 1];
 }
@@ -111,7 +115,7 @@ for my $acct (@accounts) {
     $account_opt{max_seconds} = 1 if $account_opt{max_seconds} < 1;
     push @results, scan_account($acct, \%account_opt);
 }
-my $batch_complete = @results == $planned_account_count
+my $batch_complete = !$unavailable_account_count && @results == $planned_account_count
     && !grep { !$_->{scan_complete} } @results;
 my $scope_complete = $batch_complete && $planned_account_count == $scope_account_count;
 my $completed_account_count = grep { $_->{scan_complete} } @results;
@@ -130,6 +134,7 @@ my $report = {
     account_count       => scalar @results,
     completed_account_count => $completed_account_count,
     scope_account_count => $scope_account_count,
+    unavailable_account_count => $unavailable_account_count,
     planned_account_count => $planned_account_count,
     accounts_remaining  => $scope_account_count - $completed_account_count,
     scan_complete       => $batch_complete ? JSON::PP::true : JSON::PP::false,
@@ -209,23 +214,24 @@ sub discover_accounts {
     if (-d '/var/cpanel/users') {
         opendir my $dh, '/var/cpanel/users' or die "Cannot open /var/cpanel/users: $!\n";
         while (defined(my $user = readdir $dh)) {
+            next if $user =~ /^\./;
             next unless $user =~ /\A[A-Za-z0-9_.-]+\z/;
             next if $user =~ /\A(?:root|cpanel|nobody)\z/;
             my $file = "/var/cpanel/users/$user";
             next unless -f $file;
             my %meta = read_cpanel_user_file($file);
             my $home = $meta{HOMEDIR} || passwd_home($user);
-            next unless $home && -d $home && !same_dir($home, '/');
+            next if $home && -d $home && same_dir($home, '/');
             push @accounts, { user => $user, owner => ($meta{OWNER} || 'root'), home => $home };
         }
         return sort { $a->{user} cmp $b->{user} } @accounts;
     }
 
-    open my $pw, '<', '/etc/passwd' or return;
+    open my $pw, '<', '/etc/passwd' or die "Cannot read account inventory\n";
     while (defined(my $line = <$pw>)) {
         chomp $line;
         my ($user, undef, $uid, undef, undef, $home) = split /:/, $line;
-        next unless defined $home && $home =~ m{\A/home\d*/} && $uid >= 500 && -d $home;
+        next unless defined $home && $home =~ m{\A/home\d*/} && $uid >= 500;
         push @accounts, { user => $user, owner => 'root', home => $home };
     }
     return sort { $a->{user} cmp $b->{user} } @accounts;
@@ -281,7 +287,7 @@ sub scan_account {
     my ($directories, $limit_reason) = (0, '');
     my $retained_path_bytes = 0;
 
-    my $previous = read_previous_account_cache($acct->{user});
+    my $previous = read_previous_account_cache($acct);
 
     eval {
         local $SIG{ALRM} = sub { die "SCAN_TIMEOUT\n"; };
@@ -416,7 +422,7 @@ sub scan_account {
 sub read_cpanel_user_file {
     my ($file) = @_;
     my %meta;
-    open my $fh, '<', $file or return %meta;
+    open my $fh, '<', $file or die "Cannot read cPanel account metadata\n";
     while (defined(my $line = <$fh>)) {
         chomp $line;
         next unless $line =~ /\A([A-Z0-9_]+)=(.*)\z/;
@@ -522,14 +528,19 @@ sub severity {
 }
 
 sub read_previous_account_cache {
-    my ($user) = @_;
-    my $path = account_cache_path($user);
+    my ($acct) = @_;
+    my $path = account_cache_path($acct->{user});
     return {} unless -f $path;
     open my $fh, '<', $path or return {};
     local $/;
     my $json = <$fh>;
     my $data = eval { decode_json($json) };
-    return ref($data) eq 'HASH' ? $data : {};
+    return {} unless ref($data) eq 'HASH';
+    # Cache filenames survive home moves, ownership changes and username reuse.
+    for my $key (qw(user owner home)) {
+        return {} unless defined $data->{$key} && !ref($data->{$key}) && $data->{$key} eq $acct->{$key};
+    }
+    return $data;
 }
 
 sub growth_summary {

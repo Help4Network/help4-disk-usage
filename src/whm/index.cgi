@@ -78,8 +78,10 @@ if ($has_action && !$valid_action) {
             my $latest = read_json_file(File::Spec->catfile($CACHE_DIR, 'latest.json')) || {};
             my $processed = int($latest->{account_count} || 0);
             my $remaining = int($latest->{accounts_remaining} || 0);
-            $notice = $q{account} ? 'Account scan refreshed. Review coverage and timestamps below.' : $remaining > 0
-                ? "Bounded scan processed $processed account(s); $remaining remain and will rotate forward on the next scan."
+            my $unavailable = int($latest->{unavailable_account_count} || 0);
+            $notice = $q{account} ? 'Account scan refreshed. Review coverage and timestamps below.'
+                : $unavailable > 0 ? "Coverage is incomplete. Accounts scanned: $processed. Unavailable home directories: $unavailable."
+                : $remaining > 0 ? "Bounded scan processed $processed account(s); $remaining remain and will rotate forward on the next scan."
                 : 'Scan refreshed. Review the timestamps below.';
         } else {
             $notice = 'Scan is already running or returned a non-zero status; existing cache is shown.';

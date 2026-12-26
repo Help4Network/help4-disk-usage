@@ -42,6 +42,17 @@ check(!$partial->{growth}{has_previous}, 'partial scan generated growth');
 my $after = scan('--write-cache');
 check(!$after->{growth}{has_previous}, 'partial baseline generated growth');
 check(scan('--write-cache')->{growth}{has_previous}, 'two complete scans did not compare growth');
+make_path("$tmp/home2");
+rename("$tmp/fixture/alice", "$tmp/home2/alice") or die $!;
+my $missing = system($^X, "$root/src/bin/help4-disk-usage-scan", '--fixture-root', "$tmp/fixture",
+    '--cache-dir', "$tmp/cache", '--scope', 'account', '--account', 'alice', '--write-cache', '--quiet');
+check($missing > 0 && ($missing >> 8) != 0, 'missing account returned a successful scan');
+my @moved = ('--fixture-root', "$tmp/home2", '--write-cache');
+check(!scan(@moved)->{growth}{has_previous}, 'home move reused the previous baseline');
+check(scan(@moved)->{growth}{has_previous}, 'unchanged new home lost its baseline');
+check(!scan(@moved, '--home', "$tmp/home2/alice", '--owner', 'newowner')->{growth}{has_previous},
+    'owner change reused the previous baseline');
+rename("$tmp/home2/alice", "$tmp/fixture/alice") or die $!;
 open my $invalid_cache, '>', "$tmp/cache/accounts/alice.json" or die $!;
 print {$invalid_cache} '[]';
 close $invalid_cache;
