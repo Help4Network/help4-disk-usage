@@ -342,13 +342,12 @@ sub scan_account {
 
                 my ($size, $mtime) = ($st[7] || 0, $st[9] || 0);
                 $total_bytes += $size;
-                my $dir = rel_parent($rel);
-                if (!exists $dir_files{$dir}) {
-                    $retained_path_bytes += length($dir);
+                if (!exists $dir_files{$rel_dir}) {
+                    $retained_path_bytes += length($rel_dir);
                     die "SCAN_PATH_LIMIT\n" if $retained_path_bytes > $opt_ref->{max_path_bytes};
                 }
-                $dir_files{$dir}++;
-                $dir_bytes{$dir} += $size;
+                $dir_files{$rel_dir}++;
+                $dir_bytes{$rel_dir} += $size;
                 for my $tag (classify_path($rel)) {
                     $hotspots{$tag}{files}++;
                     $hotspots{$tag}{bytes} += $size;
@@ -460,13 +459,6 @@ sub rel_path {
     return '.' if $path eq $home;
     $path =~ s{\A\Q$home\E/?}{};
     return $path || '.';
-}
-
-sub rel_parent {
-    my ($rel) = @_;
-    return '.' unless $rel =~ m{/};
-    $rel =~ s{/[^/]+\z}{};
-    return $rel || '.';
 }
 
 sub classify_path {
