@@ -66,43 +66,9 @@ install -d -m 0755 "$LOCK_DIR"
 touch "$LOCK_DIR/scan.lock"
 chmod 0644 "$LOCK_DIR/scan.lock"
 
-if [ ! -e "$CONFIG_FILE" ]; then
-  cat > "$CONFIG_FILE" <<'JSON'
-{
-   "credit_prefix" : "Built by",
-   "cpanel_min_interval_seconds" : 300,
-   "cpanel_refreshes_per_hour" : 3,
-   "cpanel_scan_max_seconds" : 60,
-   "display_name" : "Disk Usage Audit",
-   "package_overrides" : {},
-   "release_url" : "https://github.com/Help4Network/help4-disk-usage/archive/refs/tags/v1.0.1.tar.gz",
-   "scan_lock_dir" : "/var/cpanel/help4-disk-usage/locks",
-   "update_manifest_url" : "https://raw.githubusercontent.com/Help4Network/help4-disk-usage/main/update.json",
-   "whm_scan_max_seconds" : 90
-}
-JSON
-  chmod 0644 "$CONFIG_FILE"
-fi
-
-CONFIG_FILE="$CONFIG_FILE" RELEASE_URL="$RELEASE_URL" UPDATE_MANIFEST_URL="$UPDATE_MANIFEST_URL" perl -MJSON::PP -0777 -e '
-  my $path = $ENV{CONFIG_FILE};
-  my $raw = "";
-  if (open my $fh, "<", $path) { local $/; $raw = <$fh>; close $fh; }
-  my $cfg = eval { decode_json($raw) } || {};
-  $cfg->{display_name} ||= "Disk Usage Audit";
-  $cfg->{credit_prefix} ||= "Built by";
-  $cfg->{scan_lock_dir} = "/var/cpanel/help4-disk-usage/locks";
-  if (($cfg->{release_url} || "") =~ m{\Ahttps://github\.com/Help4Network/help4-disk-usage/archive/refs/(?:heads/main|tags/v[0-9.]+)\.tar\.gz\z}) {
-    $cfg->{release_url} = $ENV{RELEASE_URL};
-  }
-  $cfg->{release_url} ||= $ENV{RELEASE_URL};
-  $cfg->{update_manifest_url} ||= $ENV{UPDATE_MANIFEST_URL};
-  open my $out, ">", "$path.$$" or die "cannot write config temp: $!";
-  print {$out} JSON::PP->new->canonical->pretty->encode($cfg);
-  close $out or die "cannot close config temp: $!";
-  rename "$path.$$", $path or die "cannot replace config: $!";
-'
-chmod 0644 "$CONFIG_FILE"
+perl -I"$ROOT_DIR/src/lib" -MHelp4::DiskUsage::InstallSafety \
+  -e 'Help4::DiskUsage::InstallSafety::install_config(@ARGV)' \
+  -- "$CONFIG_FILE" "$RELEASE_URL" "$UPDATE_MANIFEST_URL"
 
 install -m 0755 "$ROOT_DIR/src/bin/help4-disk-usage-scan" "$APP_DIR/bin/help4-disk-usage-scan"
 install -m 0755 "$ROOT_DIR/src/bin/help4-disk-usage-update" "$APP_DIR/bin/help4-disk-usage-update"

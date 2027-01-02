@@ -41,6 +41,10 @@ for my $dir ('/etc/cron.d', '/etc/logrotate.d') {
 if ($^O eq 'linux' && $> == 0) {
     $paths = Help4::DiskUsage::InstallSafety::audit(Help4::DiskUsage::InstallSafety::targets());
     push @errors, @{$paths->{errors}};
+    if ($paths->{ok}) {
+        eval { Help4::DiskUsage::InstallSafety::read_install_config('/var/cpanel/help4-disk-usage/config.json') };
+        push @errors, $@ if $@;
+    }
 }
 my $perl = '/usr/local/cpanel/3rdparty/bin/perl';
 if (-x $perl) {

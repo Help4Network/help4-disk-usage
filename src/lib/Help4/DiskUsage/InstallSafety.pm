@@ -3,9 +3,66 @@ use strict;
 use warnings;
 use Fcntl qw(S_ISDIR S_ISREG O_RDONLY O_NOFOLLOW O_NONBLOCK :flock F_GETFD F_SETFD FD_CLOEXEC);
 use Errno qw(ENOENT EWOULDBLOCK EAGAIN);
+use File::Temp ();
+use JSON::PP ();
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 
+use constant CONFIG_LIMIT => 2 * 1024 * 1024;
+
 sub monotonic_time { return clock_gettime(CLOCK_MONOTONIC) }
+
+# Call after the installation path audit. Only a missing file permits defaults.
+sub read_install_config {
+    my ($path) = @_;
+    my @before = lstat $path;
+    if (!@before) {
+        return undef if $! == ENOENT;
+        die "Cannot inspect existing config.json\n";
+    }
+    die "Unsafe existing config.json\n" unless S_ISREG($before[2]) && $before[3] == 1 &&
+        $before[4] == $> && !($before[2] & 0022);
+    die "Existing config.json exceeds 2 MiB\n" if $before[7] > CONFIG_LIMIT;
+    sysopen my $fh, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK or die "Cannot open existing config.json\n";
+    my @opened = stat $fh;
+    die "Existing config.json changed while opening\n" unless @opened &&
+        $opened[0] == $before[0] && $opened[1] == $before[1] && S_ISREG($opened[2]);
+    my $raw = '';
+    while (length($raw) <= $before[7]) {
+        my $n = sysread $fh, $raw, $before[7] + 1 - length($raw), length($raw);
+        die "Cannot read existing config.json\n" unless defined $n;
+        last unless $n;
+    }
+    close $fh or die "Cannot close existing config.json\n";
+    my @after = lstat $path;
+    die "Existing config.json changed while reading\n" unless @after && length($raw) == $before[7] &&
+        !grep { $before[$_] != $after[$_] } (0, 1, 2, 3, 4, 7, 9, 10);
+    my $cfg = eval { JSON::PP::decode_json($raw) };
+    die "Existing config.json must be a valid JSON object\n" unless ref($cfg) eq 'HASH';
+    return $cfg;
+}
+
+sub install_config {
+    my ($path, $release, $manifest) = @_;
+    my $cfg = read_install_config($path) // {
+        cpanel_min_interval_seconds => 300, cpanel_refreshes_per_hour => 3,
+        cpanel_scan_max_seconds => 60, whm_scan_max_seconds => 90, package_overrides => {},
+    };
+    $cfg->{display_name} ||= 'Disk Usage Audit';
+    $cfg->{credit_prefix} ||= 'Built by';
+    $cfg->{scan_lock_dir} = '/var/cpanel/help4-disk-usage/locks';
+    if (($cfg->{release_url} || '') =~ m{\Ahttps://github\.com/Help4Network/help4-disk-usage/archive/refs/(?:heads/main|tags/v[0-9.]+)\.tar\.gz\z}) {
+        $cfg->{release_url} = $release;
+    }
+    $cfg->{release_url} ||= $release;
+    $cfg->{update_manifest_url} ||= $manifest;
+    my $bytes = JSON::PP->new->utf8->canonical->pretty->encode($cfg);
+    die "Updated config.json exceeds 2 MiB\n" if length($bytes) > CONFIG_LIMIT;
+    my $out = File::Temp->new(TEMPLATE => "$path.XXXXXXXX");
+    print {$out} $bytes or die "Cannot write config temp: $!\n";
+    close $out or die "Cannot close config temp: $!\n";
+    chmod 0644, $out->filename or die "Cannot set config mode: $!\n";
+    rename $out->filename, $path or die "Cannot replace config: $!\n";
+}
 
 sub targets {
     return [

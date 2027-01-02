@@ -6,6 +6,7 @@ use lib "$FindBin::Bin/../src/lib";
 use Help4::DiskUsage::InstallSafety;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use JSON::PP qw(encode_json);
 use Test::More;
 use POSIX qw(mkfifo);
 
@@ -104,4 +105,62 @@ is(-s $file, 8, 'No executable writes performed');
 my $production = Help4::DiskUsage::InstallSafety::targets();
 is(scalar @$production, 11, 'All installer-owned destination trees and singleton files covered');
 ok(!grep({$_->{path} =~ /home|tmp/} @$production), 'No customer home traversal');
+
+subtest 'configuration survives installs and refused upgrades' => sub {
+    my $path = "$root/private/config.json";
+    my $release = 'https://example.invalid/candidate.tar.gz';
+    my $manifest = 'https://example.invalid/update.json';
+    my $read = sub { Help4::DiskUsage::InstallSafety::read_install_config($path) };
+    my $apply = sub { Help4::DiskUsage::InstallSafety::install_config($path, $release, $manifest) };
+    my $write = sub {
+        open my $fh, '>:raw', $path or die $!;
+        print {$fh} $_[0] or die $!;
+        close $fh or die $!;
+    };
+    ok(!defined($read->()) && !-e $path, 'Read-only check accepts missing config without creating it');
+    $apply->();
+    my $fresh = $read->();
+    is($fresh->{cpanel_refreshes_per_hour}, 3, 'Fresh install supplies defaults');
+    is($fresh->{update_manifest_url}, $manifest, 'Fresh install uses selected channel');
+    is((stat $path)[2] & 0777, 0644, 'Installed mode preserved');
+    my $custom = {
+        %$fresh, display_name => "Audit \x{e9}", cpanel_min_interval_seconds => 0,
+        package_overrides => {custom => {cpanel_refreshes_per_hour => 1}},
+        release_url => 'https://mirror.invalid/archive', update_manifest_url => 'https://mirror.invalid/channel',
+    };
+    $write->(encode_json($custom));
+    $apply->();
+    is_deeply($read->(), $custom, 'Preserve UTF-8, explicit zero, custom limits and URLs');
+    $write->(encode_json({%$custom, release_url => 'https://github.com/Help4Network/help4-disk-usage/archive/refs/tags/v1.0.1.tar.gz'}));
+    $apply->();
+    is_deeply($read->(), {%$custom, release_url => $release}, 'Update the stock release URL only');
+
+    for my $bad ('', '{"display_name":"private-label",', 'null', 'false', '0', '[]', '"value"',
+        "{}\xff", '{}' . (' ' x (2 * 1024 * 1024))) {
+        $write->($bad);
+        my $ino = (stat $path)[1];
+        for my $op ($read, $apply) {
+            eval { $op->() };
+            like($@, qr/\AExisting config\.json (?:must be a valid JSON object|exceeds 2 MiB)\n\z/,
+                'Refusal reports only the config error, never file contents');
+        }
+        is((stat $path)[1], $ino, 'Refused config not replaced');
+        open my $fh, '<:raw', $path or die $!;
+        local $/;
+        ok(<$fh> eq $bad, 'Rejected bytes unchanged');
+        close $fh;
+    }
+    my $at_limit = '{"padding":"' . ('x' x (2 * 1024 * 1024 - 14)) . '"}';
+    $write->($at_limit);
+    ok($read->(), 'Read-only check accepts an object at the exact byte limit');
+    eval { $apply->() };
+    like($@, qr/Updated config\.json exceeds/, 'Refuse expanded output above the same limit');
+    ok(encode_json($read->()) eq $at_limit, 'Original large object retained');
+
+    unlink $path or die $!;
+    symlink $file, $path or die $!;
+    eval { $apply->() };
+    like($@, qr/Unsafe existing config/, 'Refuse a linked config');
+    ok(-l $path && -s $file == 8, 'Link and its target left alone');
+};
 done_testing;

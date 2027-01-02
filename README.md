@@ -160,6 +160,8 @@ The installer:
 9. Creates `/var/cpanel/help4-disk-usage/locks/scan.lock` so foreground scans run one at a time.
 10. Writes `/var/cpanel/help4-disk-usage/install.json` with the installed version and release channel.
 
+**1.0.2 candidate only:** Keep settings edits paused during installation. Preflight and installation require an existing `config.json` to be a readable UTF-8 JSON object no larger than 2 MiB. The installer also checks the size after formatting, before replacement. If a check fails, inspect and correct the file before retrying. Only a missing file starts with fresh defaults.
+
 Git tags and checksummed release archives are the default rollback source. The installer does not create filesystem snapshots unless `HELP4_DU_BACKUP_DIR` is explicitly set.
 
 ## Updates

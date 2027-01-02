@@ -54,8 +54,34 @@ printf '{"version":"%s","package_url":"https://releases.example.test/package.tar
 printf '{"update_manifest_url":"https://current.example.test/update.json"}\n' > "$TMP_DIR/cache/config.json"
 printf '{"update_manifest_url":"https://old.example.test/update.json"}\n' > "$TMP_DIR/cache/install.json"
 
-env PATH="$TMP_DIR/bin:$PATH" HELP4_DU_CACHE_DIR="$TMP_DIR/cache" \
+# Use only the fixture commands and the system tools needed up to the checksum check.
+mkdir "$TMP_DIR/tools"
+for tool in bash perl cp mktemp rm grep head sed tr awk; do
+  ln -s "$(command -v "$tool")" "$TMP_DIR/tools/$tool"
+done
+expect_hash_error() {
+  local rc=0
+  env PATH="$TMP_DIR/bin:$TMP_DIR/tools" HELP4_DU_CACHE_DIR="$TMP_DIR/cache" \
+    bash "$TMP_DIR/updater" --apply > "$TMP_DIR/result.json" || rc=$?
+  test "$rc" -eq 4
+  test ! -e "$TMP_DIR/installed-channel"
+  perl -MJSON::PP -0777 -e 'my $d=decode_json(<>); die "missing checksum error" unless !$d->{ok} && !$d->{changed} && $d->{error} =~ /unable to calculate/;' "$TMP_DIR/result.json"
+}
+expect_hash_error
+ln -s "$(command -v shasum)" "$TMP_DIR/tools/shasum"
+printf '#!/bin/bash\necho %s\nexit 1\n' "$sha" > "$TMP_DIR/tools/sha256sum"
+chmod 0755 "$TMP_DIR/tools/sha256sum"
+expect_hash_error
+rm "$TMP_DIR/tools/sha256sum"
+for tool in tar gzip find chmod dirname tail cut; do
+  ln -s "$(command -v "$tool")" "$TMP_DIR/tools/$tool"
+done
+env PATH="$TMP_DIR/bin:$TMP_DIR/tools" HELP4_DU_CACHE_DIR="$TMP_DIR/cache" \
   bash "$TMP_DIR/updater" --apply > "$TMP_DIR/result.json"
+perl -MJSON::PP -0777 -e 'my $d=decode_json(<>); die "shasum fallback failed" unless $d->{ok} && $d->{changed};' "$TMP_DIR/result.json"
+
+env PATH="$TMP_DIR/bin:$PATH" HELP4_DU_CACHE_DIR="$TMP_DIR/cache" \
+  bash "$TMP_DIR/updater" --apply --force > "$TMP_DIR/result.json"
 grep -qx 'https://current.example.test/update.json' "$TMP_DIR/installed-channel"
 grep -qx 'https://releases.example.test/package.tar.gz' "$TMP_DIR/installed-channel"
 perl -MJSON::PP -0777 -e 'my $d=decode_json(<>); die "apply failed" unless $d->{ok} && $d->{changed};' "$TMP_DIR/result.json"
